@@ -255,14 +255,22 @@ def test_claim_measures_stored_output_into_derived_bundle(tmp_path):
 
 def test_default_key_is_generated_once_with_tight_permissions(tmp_path, monkeypatch):
     import os
+    import sys
 
     from darnit_amber.run import default_key, key_fingerprint
 
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     k = default_key()
-    assert k == tmp_path / "darnit" / "amber" / "signing.key"
+    expected = (
+        tmp_path / "darnit" / "Data" / "amber" / "signing.key"
+        if sys.platform == "win32"
+        else tmp_path / "darnit" / "amber" / "signing.key"
+    )
+    assert k == expected
     assert k.is_file() and k.with_suffix(".pub").is_file()
-    assert oct(os.stat(k).st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":
+        assert oct(os.stat(k).st_mode & 0o777) == "0o600"
     fp = key_fingerprint(k)
     assert fp.startswith("sha256:") and len(fp) == 71
     assert default_key() == k and key_fingerprint(k) == fp  # reused, not regenerated

@@ -5,6 +5,7 @@ PASS: feature 044 (FR-010) registers these step types with the ceiling `{fail}`,
 so a PASS is evidence for the control's later steps (test_no_pass_from_signals.py).
 """
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -640,6 +641,7 @@ class TestRepoDepsPin:
         assert "setup.py" in result.message
         assert "requirements.txt" not in result.message
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="chmod 0o000 does not deny read access on Windows")
     def test_unreadable_file_never_reaches_the_classifier(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

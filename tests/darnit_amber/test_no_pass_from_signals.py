@@ -154,8 +154,9 @@ def test_witness_setting_on_the_scan_fails_loading(tmp_path: Path) -> None:
     with pytest.raises(AuthorityViolation, match="verify_witness_attestations"):
         load_controls_from_framework(load_framework_config(path))
 
-    path.write_text(_STRICT_FRAMEWORK.format(handler="repro_witness_attestation"), encoding="utf-8")
-    assert load_controls_from_framework(load_framework_config(path))
+    path2 = tmp_path / "fw2.toml"
+    path2.write_text(_STRICT_FRAMEWORK.format(handler="repro_witness_attestation"), encoding="utf-8")
+    assert load_controls_from_framework(load_framework_config(path2))
 
 
 @pytest.mark.unit

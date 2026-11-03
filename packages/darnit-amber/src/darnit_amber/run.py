@@ -143,10 +143,11 @@ def _version(dist: str) -> str | None:
 
 def _environment() -> dict[str, Any]:
     mem = None
-    try:
-        mem = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    except (ValueError, OSError):
-        pass
+    if hasattr(os, "sysconf"):
+        try:
+            mem = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        except (ValueError, OSError, AttributeError):
+            pass
     return {
         "image_digest": None,  # pinned container image: PR B
         "darnit": _version("darnit"),
@@ -408,7 +409,7 @@ def execute(
     goes into the predicate before the id is computed, so one bundle is
     written, with its outputs under that id.
     """
-    darnit_bin = Path(sys.executable).parent / "darnit"
+    darnit_bin = Path(sys.executable).parent / ("darnit.exe" if sys.platform == "win32" else "darnit")
     if not darnit_bin.exists():
         raise RunError(f"darnit CLI not found next to {sys.executable}")
     if identity and not tsa:
