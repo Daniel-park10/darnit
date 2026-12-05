@@ -1485,7 +1485,13 @@ def format_results_markdown(
                 # failed". The two demand different responses -- fix the
                 # runner vs fix the repo.
                 error_class = r.get("error_class")
-                ec_tag = f" `[{error_class}]`" if error_class else ""
+                reason = r.get("reason")
+                tags = []
+                if error_class:
+                    tags.append(f"`[{error_class}]`")
+                if reason:
+                    tags.append(f"`[{reason}]`")
+                ec_tag = (" " + " ".join(tags)) if tags else ""
 
                 # Task 8.2: Annotate inferred PASSes with source control
                 if status == "PASS" and "Inferred from" in details:

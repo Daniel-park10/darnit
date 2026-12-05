@@ -1,0 +1,142 @@
+rules:
+  - id: darnit.pqc.python.rsa
+    languages: [python]
+    severity: INFO
+    message: "RSA asymmetric cryptography usage"
+    metadata:
+      algorithm: RSA
+      role: public-key
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: rsa.generate_private_key(...)
+          - pattern: RSA.generate(...)
+          - pattern: serialization.load_pem_private_key(...)
+
+  - id: darnit.pqc.python.ecdsa-ecdh
+    languages: [python]
+    severity: INFO
+    message: "Elliptic-curve (ECDSA/ECDH) cryptography usage"
+    metadata:
+      algorithm: ECDSA
+      role: signature
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: ec.generate_private_key(...)
+          - pattern: ec.ECDSA(...)
+
+  - id: darnit.pqc.python.ed25519-x25519
+    languages: [python]
+    severity: INFO
+    message: "Curve25519 (Ed25519/X25519) usage"
+    metadata:
+      algorithm: Ed25519
+      role: signature
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: ed25519.Ed25519PrivateKey.generate(...)
+          - pattern: ed25519.Ed25519PublicKey.from_public_bytes(...)
+          - pattern: x25519.X25519PrivateKey.generate(...)
+          - pattern: nacl.signing.SigningKey.generate(...)
+
+  - id: darnit.pqc.python.oqs-pq
+    languages: [python]
+    severity: INFO
+    message: "Post-quantum liboqs / pqcrypto API usage"
+    metadata:
+      algorithm: ML-KEM
+      role: kem
+      hybrid_or_pq: true
+    patterns:
+      - pattern-either:
+          - pattern: oqs.KeyEncapsulation(...)
+          - pattern: oqs.Signature(...)
+          - pattern: pqcrypto.$MOD.encrypt(...)
+
+  - id: darnit.pqc.go.rsa
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/rsa usage"
+    metadata:
+      algorithm: RSA
+      role: public-key
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: rsa.GenerateKey(...)
+          - pattern: rsa.SignPSS(...)
+          - pattern: rsa.SignPKCS1v15(...)
+
+  - id: darnit.pqc.go.ecdsa-ed25519-ecdh
+    languages: [go]
+    severity: INFO
+    message: "Go elliptic-curve (ECDSA/Ed25519/ECDH) usage"
+    metadata:
+      algorithm: ECDSA
+      role: signature
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: ecdsa.GenerateKey(...)
+          - pattern: ed25519.GenerateKey(...)
+          - pattern: ecdh.X25519()
+
+  - id: darnit.pqc.go.mlkem
+    languages: [go]
+    severity: INFO
+    message: "Go post-quantum ML-KEM usage"
+    metadata:
+      algorithm: ML-KEM-768
+      role: kem
+      hybrid_or_pq: true
+    patterns:
+      - pattern-either:
+          - pattern: mlkem.GenerateKey768()
+          - pattern: mlkem.GenerateKey1024()
+          - pattern: mlkem768.GenerateKey()
+
+  - id: darnit.pqc.js.asymmetric
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "Node.js / WebCrypto classical asymmetric key generation or signing"
+    metadata:
+      algorithm: RSA
+      role: public-key
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: crypto.generateKeyPairSync("rsa", ...)
+          - pattern: crypto.generateKeyPairSync("ec", ...)
+          - pattern: crypto.generateKeyPairSync("ed25519", ...)
+          - pattern: crypto.generateKeyPairSync("x25519", ...)
+          - pattern: crypto.createSign(...)
+
+  - id: darnit.pqc.java.jca
+    languages: [java]
+    severity: INFO
+    message: "Java JCA asymmetric cryptography instantiation"
+    metadata:
+      algorithm: RSA
+      role: public-key
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: KeyPairGenerator.getInstance(...)
+          - pattern: Signature.getInstance(...)
+          - pattern: KeyAgreement.getInstance(...)
+
+  - id: darnit.pqc.rust.asymmetric
+    languages: [rust]
+    severity: INFO
+    message: "Rust classical asymmetric cryptography"
+    metadata:
+      algorithm: Ed25519
+      role: signature
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: RsaPrivateKey::new(...)
+          - pattern: SigningKey::generate(...)
+          - pattern: EphemeralSecret::random_from_rng(...)

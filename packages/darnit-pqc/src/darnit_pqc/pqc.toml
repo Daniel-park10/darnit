@@ -1,0 +1,115 @@
+[metadata]
+schema_version = "0.1.0-alpha"
+name = "pqc"
+display_name = "Post-Quantum Cryptography Readiness"
+version = "0.1.0"
+spec_version = "NIST IR 8547 / PQC v0.1"
+description = "Evidence-based assessment of post-quantum cryptographic inventory, algorithms, transport, signing, and agility"
+
+[mcp]
+name = "pqc"
+description = "Run post-quantum cryptography readiness checks and export CycloneDX 1.6 CBOMs"
+
+[mcp.tools.audit_pqc]
+builtin = "audit"
+description = "Run post-quantum cryptography readiness audit on a repository"
+
+[mcp.tools.export_pqc_cbom]
+handler = "export_pqc_cbom"
+description = "Generate or merge a schema-valid CycloneDX 1.6 JSON CBOM from the repository's discovered cryptographic assets"
+
+[controls."PQ-01"]
+name = "CryptographicInventory"
+description = "Inventory of cryptographic algorithms used by first-party code with stated scan coverage"
+tags = { level = 1, domain = "PQ" }
+
+[[controls."PQ-01".passes]]
+handler = "pqc_inventory"
+min_coverage = 0.8
+
+[[controls."PQ-01".passes]]
+handler = "manual"
+steps = [
+    "Ensure opengrep/semgrep is installed on PATH or commit an external CycloneDX 1.6 cbom.json",
+    "Verify first-party source languages and file coverage meet the configured threshold",
+]
+
+[controls."PQ-02"]
+name = "QuantumVulnerableAlgorithms"
+description = "RSA, DSA, ECDSA, ECDH, EdDSA, X25519, and classical DH usage judged against the transition policy target date"
+tags = { level = 1, domain = "PQ" }
+depends_on = ["PQ-01"]
+
+[[controls."PQ-02".passes]]
+handler = "pqc_vulnerable_algorithms"
+policy = "nist-ir-8547"
+deprecated_after = "2030-12-31"
+disallowed_after = "2035-12-31"
+target_date = "2030-12-31"
+allow_hybrid = true
+
+[[controls."PQ-02".passes]]
+handler = "manual"
+steps = [
+    "Review every discovered RSA/DSA/ECDSA/ECDH/EdDSA/X25519 call site from PQ-01",
+    "Plan migration to ML-KEM / ML-DSA / SLH-DSA or hybrid schemes before the policy target date",
+]
+
+[controls."PQ-04"]
+name = "PostQuantumTransport"
+description = "TLS configurations and toolchain defaults support standardized PQ or hybrid key establishment (enabled or above)"
+tags = { level = 2, domain = "PQ" }
+
+[[controls."PQ-04".passes]]
+handler = "pqc_transport"
+min_level = "enabled"
+
+[[controls."PQ-04".passes]]
+handler = "manual"
+steps = [
+    "Verify nginx, Envoy, OpenSSL, or Go/runtime TLS configs enable standardized PQ KEMs (e.g. X25519MLKEM768)",
+    "Runtime TLS handshake verification is outside static repository audit scope",
+]
+
+[controls."PQ-05"]
+name = "CryptographicAgilityAndPlan"
+description = "Algorithms are selectable without code rewrites (part a) and a written migration plan exists (part b)"
+tags = { level = 2, domain = "PQ" }
+
+[[controls."PQ-05".passes]]
+handler = "pqc_agility_code"
+
+[[controls."PQ-05".passes]]
+handler = "llm_eval"
+prompt = """Evaluate PQ-05 (Cryptographic Agility and Migration Plan) in two explicit parts:
+(a) Algorithm agility in code/config: look at gathered evidence `agility` plus config files and tests. Can cryptographic algorithms be switched via configuration without rewriting code, and do tests cover multiple algorithms?
+(b) Written migration plan: check SECURITY.md and docs for a written PQC transition plan targeting NIST IR 8547 or equivalent timelines.
+VERDICT rules:
+- PASS only if BOTH part (a) agility AND part (b) written migration plan have concrete cited evidence (will become a PASS candidate for human confirmation).
+- INCONCLUSIVE if only one part exists (plan without agility OR agility without plan -> control ends WARN).
+- FAIL only if neither code agility nor any migration plan exists."""
+files_to_include = ["SECURITY.md", "README.md", "docs/pqc-migration.md", "docs/SECURITY.md"]
+confidence_threshold = 0.7
+
+[[controls."PQ-05".passes]]
+handler = "manual"
+steps = [
+    "Verify algorithms can be swapped via config without code changes and tests cover multiple algorithms",
+    "Confirm a written PQC migration plan exists and confirm the PASS candidate",
+]
+
+[controls."PQ-03"]
+name = "PostQuantumSigningChain"
+description = "Release artifacts and attestations require verifiable post-quantum or PQ-required hybrid signature chains"
+tags = { level = 3, domain = "PQ" }
+depends_on = ["PQ-01"]
+
+[[controls."PQ-03".passes]]
+handler = "pqc_signing_chain"
+
+[[controls."PQ-03".passes]]
+handler = "manual"
+steps = [
+    "Confirm release verification policy requires a standardized PQ signature (classical-only fallback alone is not sufficient)",
+    "If upstream release signing tooling lacks PQ support, status remains WARN (upstream_blocked)",
+]

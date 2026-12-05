@@ -86,7 +86,13 @@ def format_result_text(result: dict) -> str:
     # output alone is possible -- "[auth]" means fix the token, an
     # unannotated FAIL means fix the repo.
     error_class = result.get("error_class")
-    ec_tag = f" [{error_class}]" if error_class else ""
+    reason = result.get("reason")
+    tags = []
+    if error_class:
+        tags.append(f"[{error_class}]")
+    if reason:
+        tags.append(f"[{reason}]")
+    ec_tag = (" " + " ".join(tags)) if tags else ""
     pending_kind = (result.get("pending") or {}).get("kind")
     pending_tag = f" ({_PENDING_TAGS.get(pending_kind, pending_kind)})" if pending_kind else ""
 

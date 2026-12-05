@@ -69,6 +69,7 @@ class HandlerResultStatus(str, Enum):
     # (feature 041); see resolve_step_result. A WARN counts as FAIL for
     # compliance (Constitution Principle II).
     WARN = "warn"
+    NOT_APPLICABLE = "not_applicable"
     INCONCLUSIVE = "inconclusive"
     ERROR = "error"
 
@@ -105,6 +106,7 @@ class HandlerResult:
     details: dict[str, Any] = field(default_factory=dict)
     authority: Authority | None = None
     error_class: ErrorClass | None = None
+    reason: str | None = None
 
     def __post_init__(self) -> None:
         """Enforce the two ``error_class`` invariants from the feature-036 contract.
@@ -190,7 +192,7 @@ HandlerFn = Callable[[dict[str, Any], HandlerContext], HandlerResult]
 
 # Feature 041: the outcomes a step may conclude. WARN concludes under the
 # same permission as FAIL (both are non-compliant conclusions).
-OUTCOMES: frozenset[str] = frozenset(("pass", "fail"))
+OUTCOMES: frozenset[str] = frozenset(("pass", "fail", "not_applicable"))
 
 
 def _outcome_set(values: Any, what: str) -> frozenset[str]:

@@ -24,6 +24,7 @@ class PassOutcome(Enum):
     PASS = "pass"  # Control satisfied
     FAIL = "fail"  # Control NOT satisfied
     WARN = "warn"  # Determined incomplete -- evidence read, found insufficient
+    NOT_APPLICABLE = "not_applicable"  # Verified negative applicability
     INCONCLUSIVE = "inconclusive"  # Cannot determine, continue to next pass
     ERROR = "error"  # Pass failed to execute
 
@@ -187,6 +188,7 @@ class CheckResult(TypedDict):
     # cause; what a PENDING result awaits; the PASS candidate awaiting
     # confirmation; and the confirmation behind an asserted PASS.
     concluded_by: NotRequired[str]
+    reason: NotRequired[str]
     error: NotRequired[dict[str, str]]
     pending: NotRequired[dict[str, str]]
     candidate: NotRequired[dict[str, Any]]
@@ -232,6 +234,7 @@ class SieveResult:
 
     # Feature 041 (data-model.md "Result").
     concluded_by: str | None = None
+    reason: str | None = None
     error: dict[str, str] | None = None
     pending: dict[str, str] | None = None
     candidate: dict[str, Any] | None = None
@@ -291,6 +294,8 @@ class SieveResult:
             result["error_class"] = self.error_class
         if self.concluded_by is not None:
             result["concluded_by"] = self.concluded_by
+        if self.reason is not None:
+            result["reason"] = self.reason
         if self.error is not None:
             result["error"] = dict(self.error)
         if self.pending is not None:

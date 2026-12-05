@@ -64,6 +64,10 @@ class ExecutionContext:
     # bypass the audit driver (legacy or unit-test constructions).
     stores: Any = None
 
+    # Generic run-scoped shared state for multi-control plugins (e.g., sharing
+    # a single repository inventory across controls without rescanning).
+    shared_state: dict[str, Any] = field(default_factory=dict)
+
 
 @dataclass
 class AuditResult:

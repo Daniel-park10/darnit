@@ -53,6 +53,7 @@ class StepDisposition(str, Enum):
     # Feature 037 (FR-016): the handler determined the evidence is incomplete.
     # Conclusive under the same permission as FAIL (feature 041).
     CONCLUDE_WARN = "conclude_warn"
+    CONCLUDE_NA = "conclude_na"
     ATTACH_EVIDENCE_AND_CONTINUE = "attach_and_continue"
     # Feature 041: a broken measurement never concludes FAIL. The error is
     # recorded and later steps still run; the control ends ERROR only when
@@ -84,6 +85,7 @@ def resolve_step_result(
         HandlerResultStatus.PASS: ("pass", StepDisposition.CONCLUDE_PASS),
         HandlerResultStatus.FAIL: ("fail", StepDisposition.CONCLUDE_FAIL),
         HandlerResultStatus.WARN: ("fail", StepDisposition.CONCLUDE_WARN),
+        HandlerResultStatus.NOT_APPLICABLE: ("not_applicable", StepDisposition.CONCLUDE_NA),
     }
     if handler_status in _CONCLUSIVE:
         outcome, disposition = _CONCLUSIVE[handler_status]
@@ -364,6 +366,7 @@ class SieveOrchestrator:
         last_error_class: str | None = None
         first_error: dict[str, Any] | None = None
         last_informative_message: str | None = None
+        last_informative_reason: str | None = None
         last_informative_evidence_only: bool = False
 
         # Build handler context
@@ -568,6 +571,7 @@ class SieveOrchestrator:
                     resolving_pass_handler=invocation.handler,
                     authority=effective_authority,
                     concluded_by=invocation.handler,
+                    reason=handler_result.reason,
                 )
                 self._apply_on_pass(control_spec, context, accumulated_evidence)
                 return sieve_result
@@ -592,6 +596,7 @@ class SieveOrchestrator:
                     authority=effective_authority,
                     error_class=handler_result.error_class,
                     concluded_by=invocation.handler,
+                    reason=handler_result.reason,
                 )
 
             # Feature 037 (FR-016): a conclusive WARN carries the handler's
@@ -615,6 +620,25 @@ class SieveOrchestrator:
                     authority=effective_authority,
                     error_class=handler_result.error_class,
                     concluded_by=invocation.handler,
+                    reason=handler_result.reason,
+                )
+
+            if disposition == StepDisposition.CONCLUDE_NA:
+                return SieveResult(
+                    control_id=control_spec.control_id,
+                    status="N/A",
+                    message=handler_result.message,
+                    level=control_spec.level,
+                    conclusive_phase=phase,
+                    pass_history=pass_history,
+                    confidence=handler_result.confidence,
+                    evidence=accumulated_evidence,
+                    source="sieve",
+                    resolving_pass_index=pass_index,
+                    resolving_pass_handler=invocation.handler,
+                    authority=effective_authority,
+                    concluded_by=invocation.handler,
+                    reason=handler_result.reason,
                 )
 
             # Feature 041: a broken measurement is not a finding. Keep the
@@ -643,6 +667,7 @@ class SieveOrchestrator:
                 and msg.strip()
             ):
                 last_informative_message = msg.strip()
+                last_informative_reason = handler_result.reason
                 last_informative_evidence_only = (
                     disposition
                     in (
@@ -737,6 +762,7 @@ class SieveOrchestrator:
             # the operator never learns their token expired.
             error_class=last_error_class,
             concluded_by="none",
+            reason=last_informative_reason,
         )
 
     def verify(self, control_spec: ControlSpec, context: CheckContext) -> SieveResult:
@@ -783,6 +809,8 @@ class SieveOrchestrator:
             dep_result = self._dependency_results.get(dep_id)
             if dep_result is not None:
                 context.gathered_evidence[f"dependency.{dep_id}.status"] = dep_result.status
+                if dep_result.reason is not None:
+                    context.gathered_evidence[f"dependency.{dep_id}.reason"] = dep_result.reason
 
         # Step 4: Dispatch handler invocations
         handler_result = self._dispatch_handler_invocations(control_spec, context)
@@ -1014,6 +1042,7 @@ def _handler_status_to_outcome(status: HandlerResultStatus) -> PassOutcome:
         # that concluded as one that reached no conclusion, contradicting the
         # control's own status in pass_history.
         HandlerResultStatus.WARN: PassOutcome.WARN,
+        HandlerResultStatus.NOT_APPLICABLE: PassOutcome.NOT_APPLICABLE,
         HandlerResultStatus.ERROR: PassOutcome.ERROR,
         HandlerResultStatus.INCONCLUSIVE: PassOutcome.INCONCLUSIVE,
     }
