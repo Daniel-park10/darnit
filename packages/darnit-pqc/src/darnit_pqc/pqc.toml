@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+
+[metadata]
+schema_version = "0.1.0-alpha"
+name = "pqc"
+display_name = "Post-Quantum Cryptography Readiness"
+version = "0.1.0"
+spec_version = "NIST IR 8547 / PQC v0.1"
+description = "Evidence-based cryptographic inventory and CycloneDX 1.6 CBOM export for post-quantum readiness"
+
+[mcp]
+name = "pqc"
+description = "Build first-party cryptographic inventories and export CycloneDX 1.6 CBOMs"
+
+[mcp.tools.audit_pqc]
+builtin = "audit"
+description = "Run post-quantum cryptographic inventory audit (PQ-01) on a repository"
+
+[mcp.tools.export_pqc_cbom]
+handler = "export_pqc_cbom"
+description = "Generate or merge a schema-valid CycloneDX 1.6 JSON CBOM from discovered cryptographic assets"
+
+[controls."PQ-01"]
+name = "CryptographicInventory"
+description = "Inventory of cryptographic algorithms used by first-party code with stated scan coverage"
+tags = { level = 1, domain = "PQ" }
+
+[[controls."PQ-01".passes]]
+handler = "pqc_inventory"
+min_coverage = 0.8
+
+[[controls."PQ-01".passes]]
+handler = "manual"
+steps = [
+    "Ensure opengrep or semgrep is installed on PATH or provide an external CycloneDX 1.6 CBOM",
+    "Verify first-party source languages and file coverage meet the configured threshold",
+]

@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: Apache-2.0
+rules:
+  - id: darnit.pqc.python.rsa
+    languages: [python]
+    severity: INFO
+    message: "Python RSA asymmetric cryptography usage"
+    metadata:
+      algorithm: RSA
+      role: pke
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: rsa.generate_private_key(...)
+          - pattern: RSA.generate(...)
+          - pattern: RSA.import_key(...)
+          - pattern: serialization.load_pem_private_key(...)
+
+  - id: darnit.pqc.python.ecdsa-ecdh
+    languages: [python]
+    severity: INFO
+    message: "Python elliptic-curve (ECDSA/ECDH) cryptography usage"
+    metadata:
+      algorithm: ECDSA
+      role: signature
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: ec.generate_private_key(...)
+          - pattern: ec.ECDSA(...)
+          - pattern: ec.ECDH(...)
+          - pattern: ECC.generate(...)
+
+  - id: darnit.pqc.python.ed25519-x25519
+    languages: [python]
+    severity: INFO
+    message: "Python Curve25519/Curve448 (Ed25519/X25519) usage"
+    metadata:
+      algorithm: Ed25519
+      role: signature
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: ed25519.Ed25519PrivateKey.generate(...)
+          - pattern: ed25519.Ed25519PublicKey.from_public_bytes(...)
+          - pattern: x25519.X25519PrivateKey.generate(...)
+          - pattern: x448.X448PrivateKey.generate(...)
+          - pattern: nacl.signing.SigningKey.generate(...)
+          - pattern: nacl.signing.SigningKey(...)
+          - pattern: nacl.public.PrivateKey.generate(...)
+          - pattern: nacl.bindings.crypto_sign(...)
+          - pattern: nacl.bindings.crypto_sign_keypair(...)
+
+  - id: darnit.pqc.python.dsa
+    languages: [python]
+    severity: INFO
+    message: "Python DSA cryptography usage"
+    metadata:
+      algorithm: DSA
+      role: signature
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: dsa.generate_private_key(...)
+          - pattern: DSA.generate(...)
+
+  - id: darnit.pqc.python.oqs-pq
+    languages: [python]
+    severity: INFO
+    message: "Python post-quantum liboqs / pqcrypto API usage"
+    metadata:
+      algorithm: ML-KEM
+      role: kem
+      hybrid_or_pq: true
+    patterns:
+      - pattern-either:
+          - pattern: oqs.KeyEncapsulation(...)
+          - pattern: oqs.Signature(...)
+          - pattern: pqcrypto.$MOD.encrypt(...)
+
+  - id: darnit.pqc.go.rsa
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/rsa usage"
+    metadata:
+      algorithm: RSA
+      role: pke
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: rsa.GenerateKey(...)
+          - pattern: rsa.SignPSS(...)
+          - pattern: rsa.SignPKCS1v15(...)
+          - pattern: rsa.EncryptOAEP(...)
+          - pattern: rsa.DecryptOAEP(...)
+
+  - id: darnit.pqc.go.ecdsa-ed25519-ecdh
+    languages: [go]
+    severity: INFO
+    message: "Go elliptic-curve (ECDSA/Ed25519/ECDH/X25519) usage"
+    metadata:
+      algorithm: ECDSA
+      role: signature
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: ecdsa.GenerateKey(...)
+          - pattern: ecdsa.SignASN1(...)
+          - pattern: ed25519.GenerateKey(...)
+          - pattern: ed25519.Sign(...)
+          - pattern: ecdh.X25519()
+          - pattern: ecdh.P256()
+          - pattern: ecdh.P384()
+          - pattern: curve25519.X25519(...)
+
+  - id: darnit.pqc.go.mlkem
+    languages: [go]
+    severity: INFO
+    message: "Go post-quantum ML-KEM / hybrid KEM usage"
+    metadata:
+      algorithm: ML-KEM-768
+      role: kem
+      hybrid_or_pq: true
+    patterns:
+      - pattern-either:
+          - pattern: mlkem.GenerateKey768()
+          - pattern: mlkem.GenerateKey1024()
+          - pattern: mlkem.NewDecapsulationKey768(...)
+          - pattern: mlkem.NewEncapsulationKey768(...)
+          - pattern: mlkem.NewDecapsulationKey1024(...)
+          - pattern: mlkem.NewEncapsulationKey1024(...)
+          - pattern: mlkem768.GenerateKey()
+          - pattern: mlkem1024.GenerateKey()
+          - pattern: hpke.MLKEM768X25519()
+
+  - id: darnit.pqc.js.asymmetric
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "Node.js / WebCrypto asymmetric key generation or signing"
+    metadata:
+      algorithm: RSA
+      role: pke
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: crypto.generateKeyPairSync(...)
+          - pattern: crypto.generateKeyPair(...)
+          - pattern: crypto.createSign(...)
+          - pattern: crypto.createVerify(...)
+          - pattern: crypto.createECDH(...)
+          - pattern: crypto.createDiffieHellman(...)
+
+  - id: darnit.pqc.java.jca
+    languages: [java]
+    severity: INFO
+    message: "Java JCA asymmetric/KEM cryptography instantiation"
+    metadata:
+      algorithm: RSA
+      role: pke
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: KeyPairGenerator.getInstance(...)
+          - pattern: Signature.getInstance(...)
+          - pattern: KeyAgreement.getInstance(...)
+          - pattern: KEM.getInstance(...)
+
+  - id: darnit.pqc.rust.asymmetric
+    languages: [rust]
+    severity: INFO
+    message: "Rust asymmetric/PQ cryptography usage"
+    metadata:
+      algorithm: Ed25519
+      role: signature
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: RsaPrivateKey::new(...)
+          - pattern: SigningKey::generate(...)
+          - pattern: EphemeralSecret::random_from_rng(...)
+
+  - id: darnit.pqc.c.openssl
+    languages: [c, cpp]
+    severity: INFO
+    message: "C/C++ OpenSSL asymmetric or PQ KEM usage"
+    metadata:
+      algorithm: RSA
+      role: pke
+      hybrid_or_pq: false
+    patterns:
+      - pattern-either:
+          - pattern: EVP_PKEY_CTX_new_id(...)
+          - pattern: EVP_PKEY_Q_keygen(...)
+          - pattern: RSA_generate_key_ex(...)
+          - pattern: EC_KEY_new_by_curve_name(...)
+          - pattern: OSSL_KEM_fetch(...)

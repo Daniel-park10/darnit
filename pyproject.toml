@@ -84,6 +84,7 @@ darnit-reproducibility = { workspace = true }
 darnit-hello = { workspace = true }
 darnit-testchecks = { workspace = true }
 darnit-csl = { workspace = true }
+darnit-pqc = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
