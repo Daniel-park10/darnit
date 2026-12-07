@@ -263,7 +263,12 @@ def merge_configs(
         from .framework_schema import level_error
 
         for control_id, control in operator.custom_controls.items():
-            error = level_error(f"custom_controls.{control_id}", control.level, framework.metadata.levels, framework.metadata.name)
+            error = level_error(
+                f"operator configuration custom_controls.{control_id}",
+                control.level,
+                framework.metadata.levels,
+                framework.metadata.name,
+            )
             if error:
                 raise ValueError(error)
             effective.controls[control_id] = merge_control(
