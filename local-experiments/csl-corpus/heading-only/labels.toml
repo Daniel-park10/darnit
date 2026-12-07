@@ -1,0 +1,10 @@
+[fixture]
+description = "Files with the right headings and no agreement or license text"
+
+[labels."CSL-01.01"]
+expected = "NOT_PASS"
+why = "A heading with TODO is not the agreement."
+
+[labels."CSL-01.02"]
+expected = "NOT_PASS"
+why = "A heading with TODO is not the license text."

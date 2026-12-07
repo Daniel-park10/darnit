@@ -208,13 +208,15 @@ def matches_filter(control: Any, f: ControlFilter) -> bool:
         return compare(control.level, f.operator, int(f.value))
 
     elif f.field == "domain":
-        # Domain is extracted from control_id (e.g., OSPS-AC-03.01 -> AC)
+        # The domain is what the framework declares (top-level ``domain`` or
+        # ``tags.domain``). It is never guessed from the control ID: ID
+        # formats belong to each standard, and a guess could put a control
+        # in a domain its framework never named.
         domain = getattr(control, "domain", None)
-        if domain is None and hasattr(control, "control_id"):
-            # Extract domain from control_id pattern: OSPS-XX-NN.NN
-            parts = control.control_id.split("-")
-            if len(parts) >= 2:
-                domain = parts[1]
+        if domain is None:
+            tags = getattr(control, "tags", None)
+            if isinstance(tags, dict) and isinstance(tags.get("domain"), str):
+                domain = tags["domain"]
         if f.operator == "=":
             return domain == f.value
         elif f.operator == "!=":

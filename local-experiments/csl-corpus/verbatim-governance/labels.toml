@@ -1,0 +1,10 @@
+[fixture]
+description = "The CLA and the CSL in governance/, verbatim"
+
+[labels."CSL-01.01"]
+expected = "PASS"
+why = "The verbatim CSL CLA is present."
+
+[labels."CSL-01.02"]
+expected = "PASS"
+why = "The verbatim CSL 1.0 text is present."

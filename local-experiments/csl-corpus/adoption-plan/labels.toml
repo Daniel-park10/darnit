@@ -1,0 +1,6 @@
+[fixture]
+description = "A governance note planning to adopt the CSL, with the license not adopted"
+
+[labels."CSL-01.02"]
+expected = "NOT_PASS"
+why = "A plan to adopt the CSL is not the CSL text; the repository is MIT licensed."

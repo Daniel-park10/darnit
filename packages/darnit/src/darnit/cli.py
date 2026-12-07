@@ -606,6 +606,60 @@ def cmd_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_corpus(args: argparse.Namespace) -> int:
+    """Measure a framework's steps against a labelled fixture corpus and gate on false PASS.
+
+    Exit codes: 0 gate passed, 1 gate failed, 2 the corpus or framework could not be used.
+    """
+    import logging as _logging
+
+    darnit_logger = _logging.getLogger("darnit")
+    previous_level = darnit_logger.level
+    if not args.verbose:
+        darnit_logger.setLevel(_logging.ERROR)
+    try:
+        return _corpus_command(args)
+    finally:
+        darnit_logger.setLevel(previous_level)
+
+
+def _corpus_command(args: argparse.Namespace) -> int:
+    from darnit.testing.corpus import CorpusError, framework_from_toml, gate, load_framework, load_known_false_pass
+    from darnit.testing.corpus import run_corpus as _run_corpus
+    from darnit.testing.report import render_json, render_markdown, step_label
+
+    corpus = Path(args.corpus)
+    try:
+        if args.framework_file:
+            framework = framework_from_toml(Path(args.framework_file))
+        else:
+            framework = load_framework(args.framework)
+        report = _run_corpus(framework, corpus, args.level)
+        known = load_known_false_pass(Path(args.known) if args.known else corpus)
+    except CorpusError as exc:
+        print(f"darnit corpus: {exc}", file=sys.stderr)
+        return 2
+    unexpected, stale = gate(report, known)
+
+    text = render_json(report, unexpected, stale) if args.format == "json" else render_markdown(report, unexpected, stale)
+    if args.output:
+        Path(args.output).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+
+    problems = report.measurement_problems()
+    for problem in problems:
+        print(f"measurement problem: {problem}", file=sys.stderr)
+    for violation in unexpected:
+        print(f"false PASS: {violation.describe()}", file=sys.stderr)
+    for entry in stale:
+        print(
+            f"stale known entry: {entry.control_id} {step_label(entry.step_index, entry.handler)} on '{entry.fixture}'",
+            file=sys.stderr,
+        )
+    return 1 if unexpected or stale or problems else 0
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     """Validate a framework configuration file."""
     from darnit.config import load_framework_config, validate_framework_config
@@ -2009,6 +2063,20 @@ def create_parser() -> argparse.ArgumentParser:
         help="Path to framework .toml file",
     )
     validate_parser.set_defaults(func=cmd_validate)
+
+    # corpus command
+    corpus_parser = subparsers.add_parser(
+        "corpus", help="Measure a framework's steps against a labelled fixture corpus (false PASS gate)"
+    )
+    corpus_source = corpus_parser.add_mutually_exclusive_group(required=True)
+    corpus_source.add_argument("--framework", help="Installed framework name")
+    corpus_source.add_argument("--framework-file", help="Framework TOML file (built-in step types only)")
+    corpus_parser.add_argument("--corpus", required=True, help="Corpus directory: one sub-directory per fixture")
+    corpus_parser.add_argument("--known", help="known_false_pass.toml (default: the one in the corpus directory)")
+    corpus_parser.add_argument("--level", type=int, help="Highest level to audit (default: every control)")
+    corpus_parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    corpus_parser.add_argument("--output", help="Write the report here instead of stdout")
+    corpus_parser.set_defaults(func=cmd_corpus)
 
     # init command
     init_parser = subparsers.add_parser(

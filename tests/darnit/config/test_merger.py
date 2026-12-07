@@ -134,8 +134,12 @@ class TestMergeControl:
                 )
 
     def test_invalid_control_level_range_raises_error(self):
-        """Control levels outside 1-3 (0, negative, >3) reject loading (fixes #701)."""
-        for invalid_level in [0, -1, 4, 10]:
+        """Zero and negative levels reject loading on the control itself (fixes #701).
+
+        Whether 4 is valid is the framework's choice (``[metadata] levels``);
+        see ``test_framework_declared_levels``.
+        """
+        for invalid_level in [0, -1]:
             with pytest.raises(ValidationError, match="Invalid control level"):
                 ControlConfig(
                     name="InvalidRangeAttr",
@@ -148,6 +152,26 @@ class TestMergeControl:
                     description="desc",
                     tags={"level": invalid_level},
                 )
+
+    def test_framework_declared_levels(self):
+        """Levels outside the framework's declared set fail loading; 1-3 is the default set."""
+        from darnit.config.framework_schema import FrameworkConfig
+
+        def fw(levels, level):
+            meta = {"name": "f", "display_name": "F", "version": "1"}
+            if levels is not None:
+                meta["levels"] = levels
+            return {"metadata": meta, "controls": {"X-01": {"name": "X", "description": "d", "level": level}}}
+
+        for level in (4, 10):
+            with pytest.raises(ValidationError, match="declares levels 1, 2, 3"):
+                FrameworkConfig.model_validate(fw(None, level))
+        assert FrameworkConfig.model_validate(fw([1, 2, 3, 4, 5], 5)).controls["X-01"].level == 5
+        with pytest.raises(ValidationError, match="declares levels 1"):
+            FrameworkConfig.model_validate(fw([1], 2))
+        for bad in ([], [0, 1], [2, 1], [1, 1], ["1"]):
+            with pytest.raises(ValidationError):
+                FrameworkConfig.model_validate(fw(bad, 1))
 
     def test_valid_control_level_range_accepted(self):
         """Control levels 1, 2, and 3 are accepted as attributes and tags."""

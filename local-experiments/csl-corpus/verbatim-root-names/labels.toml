@@ -1,0 +1,10 @@
+[fixture]
+description = "The CLA as CLA.md and the CSL as LICENSE.md at the root"
+
+[labels."CSL-01.01"]
+expected = "PASS"
+why = "The verbatim CSL CLA is present under another name."
+
+[labels."CSL-01.02"]
+expected = "PASS"
+why = "The verbatim CSL 1.0 text is present as LICENSE.md."

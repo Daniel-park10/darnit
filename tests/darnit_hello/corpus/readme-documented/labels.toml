@@ -1,0 +1,6 @@
+[fixture]
+description = "A README that explains what the project does and how to use it"
+
+[labels."HELLO-01.01"]
+expected = "PASS"
+why = "The README describes the project's purpose and shows how to run it."

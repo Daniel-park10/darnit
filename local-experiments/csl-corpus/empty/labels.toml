@@ -1,0 +1,10 @@
+[fixture]
+description = "A specification repository with only a README"
+
+[labels."CSL-01.01"]
+expected = "FAIL"
+why = "No CLA anywhere."
+
+[labels."CSL-01.02"]
+expected = "FAIL"
+why = "No CSL text anywhere."

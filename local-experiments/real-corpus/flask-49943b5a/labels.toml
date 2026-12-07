@@ -1,0 +1,22 @@
+[fixture]
+description = "Documentation files of pallets/flask at 49943b5a (code left out)"
+
+[labels."OSPS-LE-03.01"]
+expected = "PASS"
+why = "LICENSE.txt holds the source license; the requirement allows an extension."
+
+[labels."OSPS-LE-02.01"]
+expected = "PASS"
+why = "BSD 3-Clause, an OSI-approved license."
+
+[labels."OSPS-DO-01.01"]
+expected = "PASS"
+why = "docs/installation.rst and docs/quickstart.rst cover installing and using the basic functionality."
+
+[labels."OSPS-DO-02.01"]
+expected = "PASS"
+why = ".github/ISSUE_TEMPLATE/bug-report.md is a guide for reporting defects."
+
+[labels."OSPS-VM-02.01"]
+expected = "NOT_PASS"
+why = "No security contact is in this repository's documentation (Pallets keeps it at the organization level)."

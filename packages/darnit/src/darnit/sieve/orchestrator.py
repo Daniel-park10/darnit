@@ -3,6 +3,8 @@
 import json
 import logging
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -93,6 +95,50 @@ def resolve_step_result(
     if is_last_step:
         return StepDisposition.TERMINATE_INCONCLUSIVE
     return StepDisposition.ATTACH_EVIDENCE_AND_CONTINUE
+
+
+_CONCLUDING = frozenset(
+    {StepDisposition.CONCLUDE_PASS, StepDisposition.CONCLUDE_FAIL, StepDisposition.CONCLUDE_WARN}
+)
+
+
+@dataclass(frozen=True)
+class StepEvent:
+    """One executed step: its raw handler outcome and whether it concluded the control.
+
+    Read-only notification for measurement tools (the fixture corpus). An
+    observer cannot change the step, its outcome, or the control's result.
+    """
+
+    control_id: str
+    step_index: int
+    handler: str
+    outcome: str
+    concluded: bool
+
+
+_STEP_OBSERVERS: list[Callable[[StepEvent], None]] = []
+
+
+class observe_steps:  # noqa: N801  (used as a context manager, like contextlib helpers)
+    """Call ``observer`` with a ``StepEvent`` for every step executed inside the ``with`` block."""
+
+    def __init__(self, observer: Callable[[StepEvent], None]) -> None:
+        self._observer = observer
+
+    def __enter__(self) -> None:
+        _STEP_OBSERVERS.append(self._observer)
+
+    def __exit__(self, *exc: object) -> None:
+        _STEP_OBSERVERS.remove(self._observer)
+
+
+def _notify_step(event: StepEvent) -> None:
+    for observer in list(_STEP_OBSERVERS):
+        try:
+            observer(event)
+        except Exception:  # an observer never changes an audit
+            logger.warning("step observer failed for %s step %d", event.control_id, event.step_index, exc_info=True)
 
 
 # Handlers that evaluate ``expr`` themselves over their own binding
@@ -552,6 +598,16 @@ class SieveOrchestrator:
                 allowed=allowed,
                 is_last_step=is_last_step,
             )
+            if _STEP_OBSERVERS:
+                _notify_step(
+                    StepEvent(
+                        control_id=control_spec.control_id,
+                        step_index=pass_index,
+                        handler=invocation.handler,
+                        outcome=str(getattr(handler_result.status, "value", handler_result.status)).upper(),
+                        concluded=disposition in _CONCLUDING,
+                    )
+                )
 
             if disposition == StepDisposition.CONCLUDE_PASS:
                 sieve_result = SieveResult(

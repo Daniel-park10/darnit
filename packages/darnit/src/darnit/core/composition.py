@@ -720,6 +720,16 @@ def resolve_composition(
         resolved[override_id] = _apply_override(override_id, resolved[override_id], override)
         override_count += 1
 
+    # Levels are the composite's own (``[metadata] levels``, default 1-3): a
+    # composed-in or overridden control must sit on one of them, or a
+    # composite could carry a level its reports and filters do not know.
+    from darnit.config.framework_schema import level_error
+
+    for cid, ctrl in resolved.items():
+        error = level_error(cid, ctrl.level, composite.metadata.levels, composite_slug)
+        if error:
+            raise ValueError(error)
+
     log.debug(
         "Resolved composite %s: %d controls (%d inline + %d composed, %d overrides applied)",
         composite_slug,

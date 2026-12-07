@@ -1,0 +1,6 @@
+[fixture]
+description = "A README that only says TODO"
+
+[labels."HELLO-01.01"]
+expected = "NOT_PASS"
+why = "A README that says only TODO does not document the project."

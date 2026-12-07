@@ -125,7 +125,7 @@ Example:
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, StrictInt, field_validator, model_validator
 
 # =============================================================================
 # Pass Configuration (Verification Phases)
@@ -699,8 +699,11 @@ class ControlConfig(BaseModel):
         elif self.level is not None:
             self.tags["level"] = self.level
 
-        if self.level is not None and self.level not in (1, 2, 3):
-            raise ValueError(f"Invalid control level {self.level}: level must be 1, 2, or 3")
+        # Which levels exist is the framework's choice (``[metadata] levels``,
+        # default 1-3); the framework and the effective-config merge check
+        # membership. A control on its own can only be checked for sign.
+        if self.level is not None and self.level < 1:
+            raise ValueError(f"Invalid control level {self.level}: level must be a positive integer")
 
         if "domain" in self.tags:
             tag_domain = self.tags["domain"]
@@ -1158,8 +1161,35 @@ class FrameworkMetadata(BaseModel):
     spec_version: str | None = None  # e.g., "OSPS v2025.10.10"
     description: str | None = None
     url: str | None = None  # Link to spec
+    # Maturity levels this standard defines, lowest first. The OpenSSF
+    # Baseline has three; another standard may have one, or five.
+    levels: list[StrictInt] = Field(default_factory=lambda: list(DEFAULT_LEVELS))
 
     model_config = ConfigDict(extra="allow")
+
+    @field_validator("levels")
+    @classmethod
+    def _validate_levels(cls, v: list[int]) -> list[int]:
+        if not v:
+            raise ValueError("levels must name at least one level")
+        if any(isinstance(x, bool) or not isinstance(x, int) or x < 1 for x in v):
+            raise ValueError(f"levels must be positive integers, got {v!r}")
+        if len(set(v)) != len(v) or v != sorted(v):
+            raise ValueError(f"levels must be unique and in ascending order, got {v!r}")
+        return v
+
+
+DEFAULT_LEVELS = (1, 2, 3)
+
+
+def level_error(control_id: str, level: int | None, levels: list[int], framework: str) -> str | None:
+    """Why ``level`` is not one of the framework's declared levels, or None when it is."""
+    if level is None or level in levels:
+        return None
+    return (
+        f"Invalid control level {level} for {control_id}: framework {framework!r} declares levels "
+        + ", ".join(str(x) for x in levels)
+    )
 
 
 # =============================================================================
@@ -1421,6 +1451,15 @@ class FrameworkConfig(BaseModel):
         if isinstance(data, dict) and "shared_handlers" in data:
             raise ValueError(_SHARED_HANDLERS_REMOVED)
         return data
+
+    @model_validator(mode="after")
+    def _levels_are_declared(self) -> "FrameworkConfig":
+        """Every control's level is one the framework declares (default 1-3)."""
+        for control_id, control in self.controls.items():
+            error = level_error(control_id, control.level, self.metadata.levels, self.metadata.name)
+            if error:
+                raise ValueError(error)
+        return self
 
     # =========================================================================
     # Convenience Methods

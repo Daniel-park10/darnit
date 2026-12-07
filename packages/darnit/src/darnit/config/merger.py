@@ -260,7 +260,12 @@ def merge_configs(
         )
 
     if operator:
+        from .framework_schema import level_error
+
         for control_id, control in operator.custom_controls.items():
+            error = level_error(f"custom_controls.{control_id}", control.level, framework.metadata.levels, framework.metadata.name)
+            if error:
+                raise ValueError(error)
             effective.controls[control_id] = merge_control(
                 control_id=control_id,
                 framework_control=control,
@@ -779,7 +784,7 @@ def validate_framework_config(config: FrameworkConfig) -> list[str]:
         if not control.name:
             errors.append(f"Control {control_id} missing name")
         # Level and domain are optional - only validate if present
-        if control.level is not None and control.level not in (1, 2, 3):
+        if control.level is not None and control.level not in config.metadata.levels:
             errors.append(f"Control {control_id} has invalid level: {control.level}")
 
     return errors

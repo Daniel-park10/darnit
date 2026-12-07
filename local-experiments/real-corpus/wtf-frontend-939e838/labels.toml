@@ -1,0 +1,26 @@
+[fixture]
+description = "Documentation files of whiskeytastingfoundation/wtf-frontend at 939e838"
+
+[labels."OSPS-LE-03.01"]
+expected = "PASS"
+why = "LICENSE holds the Apache-2.0 license text."
+
+[labels."OSPS-LE-02.01"]
+expected = "PASS"
+why = "Apache-2.0, an OSI-approved license."
+
+[labels."OSPS-DO-01.01"]
+expected = "NOT_PASS"
+why = "The README is the unmodified Vue 3 + Vite template; it documents the template, not this project."
+
+[labels."OSPS-DO-02.01"]
+expected = "NOT_PASS"
+why = "Nothing explains how to report a defect."
+
+[labels."OSPS-GV-03.01"]
+expected = "FAIL"
+why = "No document explains the contribution process."
+
+[labels."OSPS-VM-02.01"]
+expected = "FAIL"
+why = "No security contact anywhere in the repository."

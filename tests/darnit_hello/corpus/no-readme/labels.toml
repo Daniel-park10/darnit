@@ -1,0 +1,6 @@
+[fixture]
+description = "A repository with no README at all"
+
+[labels."HELLO-01.01"]
+expected = "FAIL"
+why = "There is no README, so nothing documents the project."

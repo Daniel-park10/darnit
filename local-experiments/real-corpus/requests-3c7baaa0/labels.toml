@@ -1,0 +1,18 @@
+[fixture]
+description = "Documentation files of psf/requests at 3c7baaa0 (code left out)"
+
+[labels."OSPS-LE-03.01"]
+expected = "PASS"
+why = "LICENSE holds the Apache-2.0 license text."
+
+[labels."OSPS-LE-02.01"]
+expected = "PASS"
+why = "Apache-2.0, an OSI-approved license."
+
+[labels."OSPS-DO-01.01"]
+expected = "PASS"
+why = "docs/user/install.rst and docs/user/quickstart.rst cover the basic functionality."
+
+[labels."OSPS-DO-02.01"]
+expected = "PASS"
+why = ".github/ISSUE_TEMPLATE/Bug_report.md and CONTRIBUTING.md explain how to report a defect."

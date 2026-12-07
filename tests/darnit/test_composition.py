@@ -353,15 +353,40 @@ def test_overrides_sync_tags_level_and_validate():
 
 @pytest.mark.unit
 def test_overrides_invalid_level_rejected():
-    """Composite overrides setting level outside 1-3 are rejected by validation (fixes #701)."""
+    """Composite overrides setting a level below 1 are rejected on the control (fixes #701).
+
+    A level the composite does not declare is rejected at resolution; see
+    ``test_override_to_undeclared_level_rejected_at_resolution``.
+    """
     base_ctrl = ControlConfig(name="Base", description="base desc", level=2, tags={"level": 2})
 
-    for invalid_level in [0, -1, 4]:
+    for invalid_level in [0, -1]:
         with pytest.raises(ValidationError, match="Invalid control level"):
             _apply_override("TEST-01", base_ctrl, OverrideBlock(tags={"level": invalid_level}))
 
         with pytest.raises(ValidationError, match="Invalid control level"):
             _apply_override("TEST-01", base_ctrl, OverrideBlock(level=invalid_level))
+
+
+@pytest.mark.unit
+def test_override_to_undeclared_level_rejected_at_resolution():
+    """An override to level 4 fails unless the composite declares level 4."""
+
+    def composite(levels):
+        meta = {"name": "comp", "display_name": "Comp", "version": "1"}
+        if levels:
+            meta["levels"] = levels
+        return FrameworkConfig.model_validate(
+            {
+                "metadata": meta,
+                "controls": {"TEST-01": {"name": "Base", "description": "d", "level": 2}},
+                "overrides": {"TEST-01": {"level": 4}},
+            }
+        )
+
+    with pytest.raises(ValueError, match="declares levels 1, 2, 3"):
+        resolve_composition(composite(None))
+    assert resolve_composition(composite([1, 2, 3, 4])).controls["TEST-01"].level == 4
 
 
 @pytest.mark.unit
