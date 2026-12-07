@@ -34,6 +34,8 @@ STEP_TYPES = (
     "repro_deps_pinned",
     "repro_build_env_declared",
     "repro_witness_attestation",
+    "repro_execution_determinism",
+    "repro_workflow_lineage",
 )
 
 # A release workflow that mentions signing only in a comment and produces no
@@ -67,6 +69,14 @@ SIGNAL_REPOS: dict[str, tuple[dict[str, str], str]] = {
     "repro_bit_for_bit": (
         {".github/workflows/ci.yml": "env:\n  SOURCE_DATE_EPOCH: 0\n"},
         "reproducibility_signals",
+    ),
+    "repro_execution_determinism": (
+        {"train.py": "import torch\ntorch.manual_seed(42)\ntorch.use_deterministic_algorithms(True)\n"},
+        "positive_signals",
+    ),
+    "repro_workflow_lineage": (
+        {"Snakefile": "rule all:\n    input: 'out.txt'\n", "CITATION.cff": "cff-version: 1.2.0\n"},
+        "positive_signals",
     ),
 }
 
@@ -178,7 +188,7 @@ def test_comment_mention_of_cosign_does_not_pass_provenance(tmp_path: Path) -> N
 @pytest.mark.unit
 @pytest.mark.parametrize(
     "control_id",
-    ["RE-01.01", "RE-01.02", "RE-02.01", "RE-02.02", "RE-03.01"],
+    ["RE-01.01", "RE-01.02", "RE-02.01", "RE-02.02", "RE-02.03", "RE-02.04", "RE-03.01"],
 )
 def test_no_shipped_control_passes_on_signals(tmp_path: Path, control_id: str) -> None:
     """SC-004: a repository carrying every signal still has no PASS."""

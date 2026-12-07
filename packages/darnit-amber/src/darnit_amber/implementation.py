@@ -115,5 +115,21 @@ class AmberImplementation:
             ceiling={"fail"},
             settings=frozenset(),
         )
+        registry.register(
+            "repro_execution_determinism",
+            phase="pattern",
+            handler_fn=handlers.repro_execution_determinism_handler,
+            description="Check execution RNG seeding, framework determinism flags, and notebook hygiene",
+            ceiling={"fail"},
+            settings={"target_layer", "tightness"},
+        )
+        registry.register(
+            "repro_workflow_lineage",
+            phase="pattern",
+            handler_fn=handlers.repro_workflow_lineage_handler,
+            description="Check declarative workflows, Binder environments, data DOIs/DVC, and scholarly metadata",
+            ceiling={"fail"},
+            settings={"target_layer", "tightness"},
+        )
 
         registry.set_plugin_context(None)

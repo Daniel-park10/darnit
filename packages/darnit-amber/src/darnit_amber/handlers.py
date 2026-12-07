@@ -53,6 +53,28 @@ def _pyproject_declares_dependencies(root: Path, path: Path) -> bool:
     )
 
 
+def _julia_project_declares_dependencies(root: Path, path: Path) -> bool:
+    try:
+        data = tomllib.loads(read_repository_text(root, path))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return False
+    deps = data.get("deps")
+    return isinstance(deps, dict) and bool(deps)
+
+
+def _r_description_kind(root: Path, path: Path) -> str:
+    """Distinguish a publishable CRAN R package from an analysis project DESCRIPTION."""
+    try:
+        text = read_repository_text(root, path)
+    except (OSError, UnicodeDecodeError):
+        return "none"
+    if not re.search(r"^(?:Imports|Depends)\s*:", text, re.MULTILINE):
+        return "none"
+    if re.search(r"^Package\s*:", text, re.MULTILINE):
+        return "cran_package"
+    return "unpinned"
+
+
 def _inspect_requirements(root: Path, path: Path) -> tuple[Any, str | None]:
     """Read and classify a requirements.txt.
 
@@ -104,6 +126,9 @@ def repro_deps_pinned_handler(
         "Pipfile.lock": "Pipenv (Python)",
         "pdm.lock": "PDM (Python)",
         "conda-lock.yml": "conda-lock",
+        "renv.lock": "renv (R)",
+        "pak.lock": "pak (R)",
+        "Manifest.toml": "Julia Manifest",
         "package-lock.json": "npm (Node)",
         "yarn.lock": "Yarn (Node)",
         "pnpm-lock.yaml": "pnpm (Node)",
@@ -123,6 +148,8 @@ def repro_deps_pinned_handler(
         "Pipfile": "Pipenv (Python)",
         "environment.yml": "conda environment",
         "environment.yaml": "conda environment",
+        "Project.toml": "Julia Project",
+        "DESCRIPTION": "R package",
         "package.json": "npm package",
         "Cargo.toml": "Cargo manifest",
         "go.mod": "Go module",
@@ -131,17 +158,29 @@ def repro_deps_pinned_handler(
     found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]
 
     found_loose = []
+    found_library_manifests: list[str] = []
     for filename, label in loose_manifests.items():
         candidate = path / filename
         if not candidate.exists():
             continue
         if filename == "pyproject.toml" and not _pyproject_declares_dependencies(path, candidate):
             continue
+        if filename == "Project.toml" and not _julia_project_declares_dependencies(path, candidate):
+            continue
+        if filename == "DESCRIPTION":
+            kind = _r_description_kind(path, candidate)
+            if kind == "none":
+                continue
+            if kind == "cran_package":
+                found_library_manifests.append(f"{filename} (R CRAN package)")
+                continue
         found_loose.append(f"{filename} ({label})")
     evidence: dict[str, Any] = {
         "lock_files_found": found_locks,
         "loose_manifests_found": found_loose,
     }
+    if found_library_manifests:
+        evidence["library_manifests_found"] = found_library_manifests
 
     if found_locks:
         # Unchanged, deliberately: a lock file is judged first and its
@@ -1219,17 +1258,41 @@ def repro_bit_for_bit_handler(
     found_good = []
     files_checked = []
 
+    extra_flag_tokens = (
+        "-ffile-prefix-map",
+        "-fdebug-prefix-map",
+        "-fmacro-prefix-map",
+        "-Wl,--build-id=none",
+        "-trimpath",
+        "-deterministic",
+        "CARGO_INCREMENTAL=0",
+    )
+
     if workflows_dir.exists():
         for wf_file in list(workflows_dir.glob("*.yml")) + list(workflows_dir.glob("*.yaml")):
             files_checked.append(wf_file.name)
             try:
                 content = read_repository_text(path, wf_file)
-                for signal in good_signals:
+                for signal in (*good_signals, *extra_flag_tokens):
                     if signal in content:
                         found_good.append(f"{wf_file.name}: {signal}")
             except Exception as exc:
                 logger.debug("skipped workflow %s: %s", wf_file.name, exc)
                 continue
+
+    for build_name in ("Makefile", "GNUmakefile", "CMakeLists.txt", "meson.build", "Justfile", "justfile"):
+        bf = path / build_name
+        if not bf.is_file() or bf.is_symlink():
+            continue
+        files_checked.append(build_name)
+        try:
+            content = read_repository_text(path, bf)
+        except Exception as exc:
+            logger.debug("skipped build file %s: %s", build_name, exc)
+            continue
+        for token in (*good_signals, *extra_flag_tokens):
+            if token in content:
+                found_good.append(f"{build_name}: {token}")
 
     evidence = {
         "files_checked": files_checked,
@@ -1257,6 +1320,148 @@ def repro_bit_for_bit_handler(
     return HandlerResult(
         status=HandlerResultStatus.INCONCLUSIVE,
         message="No reproducibility signals found — manual verification required",
+        confidence=0.0,
+        evidence=evidence,
+    )
+
+
+def _format_signal_findings(signals: list[Any], limit: int = 5) -> str:
+    formatted = []
+    for sig in signals[:limit]:
+        loc = f"{sig.file}:{sig.line}" if sig.line else sig.file
+        formatted.append(f"{sig.signal_id} at {loc}")
+    if len(signals) > limit:
+        formatted.append(f"+{len(signals) - limit} more")
+    return "; ".join(formatted)
+
+
+def repro_execution_determinism_handler(
+    config: dict[str, Any],
+    ctx: HandlerContext,
+) -> HandlerResult:
+    """Evaluate Layer 2 execution determinism and RNG seeding signals (#416).
+
+    Combines AST-based Python/Jupyter notebook analysis with R, Julia, and
+    runtime-environment checks under the configured ``(layer, tightness)``
+    target. Concrete non-determinism bugs fail cleanly; positive seeds and
+    flags always remain INCONCLUSIVE evidence under ``{fail}`` (feature 044).
+    """
+    from .extractor import extract_signals
+    from .taxonomy import ReproLayer, resolve_repro_target
+
+    target = resolve_repro_target(ctx.project_context, config)
+    if ReproLayer.EXECUTION not in target.layers:
+        return HandlerResult(
+            status=HandlerResultStatus.INCONCLUSIVE,
+            message="Execution reproducibility check skipped for configured layer target",
+            confidence=0.0,
+            evidence={"target": target.to_dict()},
+        )
+
+    categories = {"rng_seeding", "determinism_config", "notebook_hygiene", "environment_portability"}
+    report = extract_signals(ctx.local_path)
+    relevant = [s for s in report.signals if s.layer is ReproLayer.EXECUTION and s.category in categories]
+
+    positives = [s for s in relevant if s.polarity == "positive"]
+    applicable_neg = [s for s in relevant if s.polarity == "negative" and target.applies_to(s.layer, s.min_tightness)]
+    deferred_neg = [s for s in relevant if s.polarity == "negative" and not target.applies_to(s.layer, s.min_tightness)]
+
+    evidence: dict[str, Any] = {
+        "target": target.to_dict(),
+        "files_scanned": report.files_scanned,
+        "positive_signals": [s.to_dict() for s in positives],
+        "negative_signals": [s.to_dict() for s in applicable_neg],
+        "deferred_tightness_signals": [s.to_dict() for s in deferred_neg],
+    }
+
+    if applicable_neg:
+        return HandlerResult(
+            status=HandlerResultStatus.FAIL,
+            message=(
+                f"Execution determinism issues detected for {target.tightness.value} target: "
+                f"{_format_signal_findings(applicable_neg)}"
+            ),
+            confidence=0.8,
+            evidence=evidence,
+        )
+
+    if positives:
+        return HandlerResult(
+            status=HandlerResultStatus.INCONCLUSIVE,
+            message=(
+                f"Execution determinism signals found ({len(positives)} positive signal(s), "
+                f"e.g. {_format_signal_findings(positives, limit=3)}); runtime execution still "
+                "requires verification"
+            ),
+            confidence=0.75,
+            evidence=evidence,
+        )
+
+    return HandlerResult(
+        status=HandlerResultStatus.INCONCLUSIVE,
+        message="No execution determinism or RNG seeding signals found — manual verification required",
+        confidence=0.0,
+        evidence=evidence,
+    )
+
+
+def repro_workflow_lineage_handler(
+    config: dict[str, Any],
+    ctx: HandlerContext,
+) -> HandlerResult:
+    """Evaluate declarative workflow definitions, data lineage, and provenance metadata (#416).
+
+    Concrete mutable data-fetch hazards or unpinned Binder system packages fail;
+    workflow files (Snakemake, Nextflow, CWL, DVC, R targets, Papermill) and
+    DOIs/RO-Crate metadata remain INCONCLUSIVE evidence under ``{fail}``.
+    """
+    from .extractor import extract_signals
+    from .taxonomy import ReproLayer, resolve_repro_target
+
+    target = resolve_repro_target(ctx.project_context, config)
+    report = extract_signals(ctx.local_path)
+    categories = {"workflow", "data_lineage", "build_environment", "provenance"}
+    relevant = [s for s in report.signals if s.category in categories or s.signal_id in {"l1.env.apt_unpinned"}]
+
+    positives = [s for s in relevant if s.polarity == "positive"]
+    neutrals = [s for s in relevant if s.polarity == "neutral"]
+    applicable_neg = [s for s in relevant if s.polarity == "negative" and target.applies_to(s.layer, s.min_tightness)]
+
+    # Exclude Layer 2 data URL failures if caller explicitly scoped out Layer 2
+    if ReproLayer.EXECUTION not in target.layers:
+        applicable_neg = [s for s in applicable_neg if s.layer is not ReproLayer.EXECUTION]
+
+    evidence: dict[str, Any] = {
+        "target": target.to_dict(),
+        "files_scanned": report.files_scanned,
+        "positive_signals": [s.to_dict() for s in positives],
+        "neutral_signals": [s.to_dict() for s in neutrals],
+        "negative_signals": [s.to_dict() for s in applicable_neg],
+    }
+
+    if applicable_neg:
+        return HandlerResult(
+            status=HandlerResultStatus.FAIL,
+            message=(f"Workflow/data lineage risks detected: {_format_signal_findings(applicable_neg)}"),
+            confidence=0.8,
+            evidence=evidence,
+        )
+
+    if positives or neutrals:
+        return HandlerResult(
+            status=HandlerResultStatus.INCONCLUSIVE,
+            message=(
+                f"Workflow and lineage signals found ({len(positives)} positive, "
+                f"{len(neutrals)} informational, e.g. {_format_signal_findings(positives or neutrals, limit=3)}); "
+                "end-to-end execution not verified"
+            ),
+            confidence=0.75,
+            evidence=evidence,
+        )
+
+    return HandlerResult(
+        status=HandlerResultStatus.INCONCLUSIVE,
+        message="No declarative workflow or data lineage metadata found — manual verification required",
         confidence=0.0,
         evidence=evidence,
     )
