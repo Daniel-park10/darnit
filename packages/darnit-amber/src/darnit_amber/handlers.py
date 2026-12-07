@@ -156,6 +156,13 @@ def repro_deps_pinned_handler(
     }
 
     found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]
+    if not found_locks and path.is_dir():
+        try:
+            for entry in sorted(path.iterdir()):
+                if not entry.is_symlink() and entry.is_file() and re.fullmatch(r"Manifest-v[\d.]+\.toml", entry.name):
+                    found_locks.append(f"{entry.name} (Julia Manifest)")
+        except OSError:
+            pass
 
     found_loose = []
     found_library_manifests: list[str] = []
@@ -409,7 +416,7 @@ def repro_build_env_declared_handler(
             elif (
                 depth < 2
                 and entry.is_dir()
-                and not entry.name.startswith(".")
+                and (not entry.name.startswith(".") or entry.name == ".binder")
                 and entry.name not in _SKIP_DIRS
                 and entry.name not in {"docs", "examples"}
             ):
@@ -1363,6 +1370,7 @@ def repro_execution_determinism_handler(
     relevant = [s for s in report.signals if s.layer is ReproLayer.EXECUTION and s.category in categories]
 
     positives = [s for s in relevant if s.polarity == "positive"]
+    neutrals = [s for s in relevant if s.polarity == "neutral"]
     applicable_neg = [s for s in relevant if s.polarity == "negative" and target.applies_to(s.layer, s.min_tightness)]
     deferred_neg = [s for s in relevant if s.polarity == "negative" and not target.applies_to(s.layer, s.min_tightness)]
 
@@ -1370,6 +1378,7 @@ def repro_execution_determinism_handler(
         "target": target.to_dict(),
         "files_scanned": report.files_scanned,
         "positive_signals": [s.to_dict() for s in positives],
+        "neutral_signals": [s.to_dict() for s in neutrals],
         "negative_signals": [s.to_dict() for s in applicable_neg],
         "deferred_tightness_signals": [s.to_dict() for s in deferred_neg],
     }

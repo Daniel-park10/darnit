@@ -1,0 +1,10 @@
+[fixture]
+description = "Broken execution signals: unseeded default_rng, mutable raw.githubusercontent fetch, unpinned binder/apt.txt"
+
+[labels."RE-02.03"]
+expected = "FAIL"
+why = "Calling np.random.default_rng() without a seed violates within-tolerance execution determinism."
+
+[labels."RE-02.04"]
+expected = "FAIL"
+why = "Fetching training data from a mutable main branch URL and leaving binder/apt.txt unpinned fails data/env lineage checks."

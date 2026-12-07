@@ -1,0 +1,4 @@
+Package: samplepkg
+Version: 0.1.0
+Imports:
+    igraph

@@ -356,3 +356,80 @@ class TestRealWorldEdgeCasesFromBenchmarks:
         assert len(wf_sigs) == 1
         assert wf_sigs[0].metadata["file_count"] == 3
         assert wf_sigs[0].metadata["isolated"] is True
+
+
+class TestProductionHardeningEdgeCases:
+    """Production edge cases: library vs experiment, docstrings, clocks, globs, Binder."""
+
+    def test_pure_library_with_stochastic_helper_does_not_false_fail(self, tmp_path: Path) -> None:
+        repo = _write(
+            tmp_path,
+            {
+                "pyproject.toml": '[build-system]\nrequires = ["hatchling"]\n',
+                "src/pkg/sampling.py": "import numpy as np\ndef draw(n: int):\n    return np.random.randn(n)\n",
+            },
+        )
+        res = repro_execution_determinism_handler({}, _ctx(repo))
+        assert res.status is HandlerResultStatus.INCONCLUSIVE
+        assert any(s["signal_id"] == "l2.rng.library_unseeded_note" for s in res.evidence["neutral_signals"])
+
+    def test_docstrings_are_excluded_from_url_and_path_hazards(self, tmp_path: Path) -> None:
+        repo = _write(
+            tmp_path,
+            {
+                "helper.py": (
+                    '"""Example:\n'
+                    "Load /Users/alice/local.csv or https://raw.githubusercontent.com/o/r/main/d.csv\n"
+                    '"""\n'
+                    "def add(a: int, b: int) -> int:\n    return a + b\n"
+                )
+            },
+        )
+        ids = {s.signal_id for s in extract_signals(repo).signals}
+        assert "l2.env.hardcoded_home_path" not in ids
+        assert "l2.data.unpinned_url" not in ids
+
+    def test_clock_in_output_path_and_unsorted_glob_gated_by_bit_for_bit(self, tmp_path: Path) -> None:
+        repo = _write(
+            tmp_path,
+            {
+                "run_exp.py": (
+                    "import glob, os, time\n"
+                    "from datetime import datetime\n"
+                    "t0 = time.time()\n"
+                    "elapsed = time.time() - t0\n"
+                    'files = glob.glob("data/*.csv")\n'
+                    'sorted_ok = sorted(os.listdir("data"))\n'
+                    'out = open(f"out_{datetime.now()}.txt", "w")\n'
+                )
+            },
+        )
+        # Under default within-tolerance, bit-for-bit hazards defer cleanly
+        tol = repro_execution_determinism_handler({}, _ctx(repo))
+        assert tol.status is HandlerResultStatus.INCONCLUSIVE
+        assert len(tol.evidence["deferred_tightness_signals"]) == 2
+
+        b4b = repro_execution_determinism_handler({}, _ctx(repo, {"reproducibility": {"tightness": "bit-for-bit"}}))
+        assert b4b.status is HandlerResultStatus.FAIL
+        assert {s["signal_id"] for s in b4b.evidence["negative_signals"]} == {
+            "l2.nondeterminism.clock_in_output_path",
+            "l2.nondeterminism.unsorted_glob",
+        }
+
+    def test_julia_versioned_manifest_and_block_comments_and_dotbinder(self, tmp_path: Path) -> None:
+        from darnit_amber.handlers import repro_build_env_declared_handler
+
+        repo = _write(
+            tmp_path,
+            {
+                "Manifest-v1.10.toml": 'julia_version = "1.10.2"\n[deps]\n',
+                "Project.toml": '[deps]\nJSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"\n',
+                ".binder/Dockerfile": f"FROM python@sha256:{'a' * 64}\n",
+                "sim.jl": "#= Random.seed!(1) =#\n# comment\nx = 1 + 1\n",
+            },
+        )
+        assert repro_deps_pinned_handler({}, _ctx(repo)).status is HandlerResultStatus.PASS
+        assert repro_build_env_declared_handler({}, _ctx(repo)).status is HandlerResultStatus.PASS
+        ids = {s.signal_id for s in extract_signals(repo).signals}
+        assert "l1.lockfile.julia_manifest" in ids
+        assert "l2.rng.seeded" not in ids

@@ -40,5 +40,23 @@ def test_every_fixture_is_measured(report: CorpusReport) -> None:
 
 
 def test_text_signal_is_evidence_not_a_verdict(report: CorpusReport) -> None:
-    rows = [r for r in report.rows if r.control_id == "RE-02.02" and r.handler == "repro_provenance_exists"]
+    rows = [
+        r
+        for r in report.rows
+        if r.control_id == "RE-02.02" and r.handler == "repro_provenance_exists" and r.outcome == "PASS"
+    ]
     assert [(r.outcome, r.may_conclude_pass, r.concluded) for r in rows] == [("PASS", False, 0)]
+
+
+def test_execution_and_workflow_corpus_verdicts(report: CorpusReport) -> None:
+    by_fixture_control = {(c.fixture, c.control_id): c for c in report.controls}
+    for cid in ("RE-02.03", "RE-02.04"):
+        broken = by_fixture_control[("broken-execution-signals", cid)]
+        assert broken.status == "FAIL" and broken.verdict == "correct"
+        seeded = by_fixture_control[("seeded-ml-workflow", cid)]
+        assert seeded.status == "WARN" and seeded.verdict != "false_pass" and seeded.concluded_by == "none"
+
+    cran_deps = by_fixture_control[("cran-r-package", "RE-01.01")]
+    assert cran_deps.status != "FAIL" and cran_deps.verdict != "false_pass"
+    cran_exec = by_fixture_control[("cran-r-package", "RE-02.03")]
+    assert cran_exec.status == "WARN" and cran_exec.verdict != "false_pass" and cran_exec.concluded_by == "none"

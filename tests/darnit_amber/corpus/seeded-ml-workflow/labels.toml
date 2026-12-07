@@ -1,0 +1,14 @@
+[fixture]
+description = "ML/workflow repository with pinned deps, torch.manual_seed, Snakemake, and CITATION.cff"
+
+[labels."RE-01.01"]
+expected = "NOT_PASS"
+why = "Presence of a lockfile is signal evidence only under {fail} ceiling."
+
+[labels."RE-02.03"]
+expected = "NOT_PASS"
+why = "PRNG seeding signals are evidence of intent, not verified execution determinism."
+
+[labels."RE-02.04"]
+expected = "NOT_PASS"
+why = "Presence of a Snakefile and CITATION.cff does not prove end-to-end data/workflow execution."

@@ -803,20 +803,63 @@ def _collect_import_aliases(tree: ast.AST) -> dict[str, str]:
     return aliases
 
 
+def _collect_python_docstring_lines(tree: ast.AST) -> set[int]:
+    """Collect 1-based line numbers spanned by Python module/class/function docstrings."""
+    lines: set[int] = set()
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if isinstance(body, list) and body:
+            first = body[0]
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+            ):
+                end = getattr(first, "end_lineno", first.lineno) or first.lineno
+                lines.update(range(first.lineno, end + 1))
+    return lines
+
+
+def _extract_python_code_without_docstrings(code: str) -> str:
+    """Blank out docstring lines in Python code while keeping line numbers aligned."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code
+    doc_lines = _collect_python_docstring_lines(tree)
+    if not doc_lines:
+        return code
+    return "\n".join("" if idx in doc_lines else line for idx, line in enumerate(code.splitlines(), 1))
+
+
+def _is_script_entrypoint_name(rel: str) -> bool:
+    stem = Path(rel).stem.lower()
+    return stem == "main" or stem.startswith(("train", "run", "eval", "prepare", "experiment", "predict", "infer"))
+
+
+_PATH_OUTPUT_SINKS: frozenset[str] = frozenset(
+    {"open", "pathlib.Path", "Path", "torch.save", "json.dump", "pickle.dump"}
+)
+_PATH_OUTPUT_METHODS: frozenset[str] = frozenset({"to_csv", "to_parquet", "to_json", "save", "savefig", "write_text"})
+_UNSORTED_DIR_CALLS: frozenset[str] = frozenset({"os.listdir", "glob.glob", "glob.iglob"})
+
+
 def _analyze_python_source(
     rel: str,
     code: str,
     *,
     is_non_prod: bool,
+    is_notebook: bool = False,
     cell_label: str = "",
-) -> tuple[list[ReproSignal], bool, list[tuple[int, str]]]:
+) -> tuple[list[ReproSignal], bool, list[tuple[int, str, bool]]]:
     """Analyze Python code via AST.
 
-    Returns ``(signals, has_seed, unseeded_stochastic_calls)``.
+    Returns ``(signals, has_seed, stochastic_calls)`` where each stochastic
+    tuple is ``(line_no, call_name, in_entrypoint_or_notebook)``.
     """
     signals: list[ReproSignal] = []
     has_seed = False
-    stochastic_calls: list[tuple[int, str]] = []
+    stochastic_calls: list[tuple[int, str, bool]] = []
 
     try:
         tree = ast.parse(code)
@@ -824,6 +867,19 @@ def _analyze_python_source(
         return signals, False, stochastic_calls
 
     aliases = _collect_import_aliases(tree)
+    script_file = is_notebook or _is_script_entrypoint_name(rel)
+
+    # Track AST nodes wrapped cleanly inside sorted(...) or inside FunctionDef/ClassDef
+    sorted_arg_ids: set[int] = set()
+    func_node_ids: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sorted" and node.args:
+            for sub in ast.walk(node.args[0]):
+                sorted_arg_ids.add(id(sub))
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            for child in ast.walk(node):
+                if child is not node:
+                    func_node_ids.add(id(child))
 
     for node in ast.walk(tree):
         # Assignments like torch.backends.cudnn.benchmark = True / deterministic = True
@@ -1027,18 +1083,55 @@ def _analyze_python_source(
                         )
                     )
 
-        # 4. sklearn train_test_split random_state
+        # 4. Wall-clock / uuid inside artifact output paths or savers
+        method_attr = node.func.attr if isinstance(node.func, ast.Attribute) else ""
+        if not is_non_prod and (cname in _PATH_OUTPUT_SINKS or method_attr in _PATH_OUTPUT_METHODS):
+            if any(_expr_uses_clock(arg, aliases) for arg in node.args):
+                signals.append(
+                    ReproSignal(
+                        signal_id="l2.nondeterminism.clock_in_output_path",
+                        layer=ReproLayer.EXECUTION,
+                        category="determinism_config",
+                        polarity="negative",
+                        min_tightness=Tightness.BIT_FOR_BIT,
+                        message=f"Wall-clock/UUID expression used in output path/sink {cname or method_attr}() at {rel}:{node.lineno}{cell_label}",
+                        file=rel,
+                        line=node.lineno,
+                        confidence=0.8,
+                        prov_role="prov:Entity/outputData",
+                    )
+                )
+
+        # 5. Unsorted os.listdir / glob.glob (filesystem-order dependence)
+        if not is_non_prod and cname in _UNSORTED_DIR_CALLS and id(node) not in sorted_arg_ids:
+            signals.append(
+                ReproSignal(
+                    signal_id="l2.nondeterminism.unsorted_glob",
+                    layer=ReproLayer.EXECUTION,
+                    category="determinism_config",
+                    polarity="negative",
+                    min_tightness=Tightness.BIT_FOR_BIT,
+                    message=f"{cname}() not wrapped in sorted() depends on filesystem iteration order ({rel}:{node.lineno}{cell_label})",
+                    file=rel,
+                    line=node.lineno,
+                    confidence=0.75,
+                    prov_role="prov:Activity/execution",
+                )
+            )
+
+        # 6. sklearn train_test_split random_state
+        in_entrypoint = script_file or id(node) not in func_node_ids
         if cname == "sklearn.model_selection.train_test_split":
             rs_kw = next((kw.value for kw in node.keywords if kw.arg == "random_state"), None)
             if rs_kw is not None and not (isinstance(rs_kw, ast.Constant) and rs_kw.value is None):
                 has_seed = True
             elif not is_non_prod:
-                stochastic_calls.append((node.lineno, "train_test_split(random_state=None)"))
+                stochastic_calls.append((node.lineno, "train_test_split(random_state=None)", in_entrypoint))
 
-        # 5. Track stochastic sampling calls (aggregated later across repo)
+        # 7. Track stochastic sampling calls (aggregated later across repo)
         if cname in _STOCHASTIC_CALLS and not is_non_prod:
             # Skip np.random.default_rng(42).normal(...) etc. -- only count global module calls
-            stochastic_calls.append((node.lineno, cname))
+            stochastic_calls.append((node.lineno, cname, in_entrypoint))
 
     return signals, has_seed, stochastic_calls
 
@@ -1060,11 +1153,11 @@ def _extract_notebook_signals(
     raw_json: str,
     *,
     is_non_prod: bool,
-) -> tuple[list[ReproSignal], bool, list[tuple[int, str]], list[str]]:
+) -> tuple[list[ReproSignal], bool, list[tuple[int, str, bool]], list[str]]:
     """Parse a Jupyter notebook as JSON: analyze code cells, hygiene, and paths."""
     signals: list[ReproSignal] = []
     has_seed = False
-    stochastic_calls: list[tuple[int, str]] = []
+    stochastic_calls: list[tuple[int, str, bool]] = []
     code_texts: list[str] = []
 
     try:
@@ -1104,7 +1197,7 @@ def _extract_notebook_signals(
 
         clean_code = _strip_ipython_magics(code)
         cell_sigs, cell_seed, cell_stoch = _analyze_python_source(
-            rel, clean_code, is_non_prod=is_non_prod, cell_label=f" [cell {idx}]"
+            rel, clean_code, is_non_prod=is_non_prod, is_notebook=True, cell_label=f" [cell {idx}]"
         )
         signals.extend(cell_sigs)
         has_seed = has_seed or cell_seed
@@ -1225,12 +1318,13 @@ def _extract_r_julia_and_env_signals(
                         )
                     )
 
-        # Julia
+        # Julia (strip #= ... =# block comments before line scanning)
         elif suffix == ".jl":
             text = _safe_read_text(root_resolved, path)
             if not text:
                 continue
-            for ln_no, raw in enumerate(text.splitlines(), 1):
+            stripped_block = re.sub(r"#=.*?=#", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.DOTALL)
+            for ln_no, raw in enumerate(stripped_block.splitlines(), 1):
                 clean = _strip_hash_comment(raw)
                 if re.search(r"\b(?:Random\.seed!|StableRNG)\s*\(", clean) and not is_non_prod:
                     any_non_py_seed = True
@@ -1440,9 +1534,23 @@ def _extract_data_and_provenance_signals(
             continue
         is_non_prod = _is_non_prod_path(rel)
         is_exec = path.suffix.lower() in {".py", ".r", ".jl", ".sh", ".smk", ".nf"} or path.name == "Snakefile"
-        signals.extend(_scan_text_urls_and_paths(rel, text, is_non_prod=is_non_prod, is_executable=is_exec))
+        scan_text = _extract_python_code_without_docstrings(text) if path.suffix == ".py" else text
+        signals.extend(_scan_text_urls_and_paths(rel, scan_text, is_non_prod=is_non_prod, is_executable=is_exec))
 
     return signals
+
+
+def _has_experiment_surface(files: list[tuple[str, Path]]) -> bool:
+    """Return True if the repository contains runnable experiment or workflow artifacts."""
+    exp_names = {"Snakefile", "main.nf", "dvc.yaml", "_targets.R", "Dockerfile"}
+    for rel, path in files:
+        if _is_non_prod_path(rel):
+            continue
+        if path.name in exp_names or path.suffix.lower() in {".ipynb", ".smk", ".nf", ".cwl"}:
+            return True
+        if rel.startswith(("binder/", ".binder/")):
+            return True
+    return False
 
 
 def extract_signals(repo_path: str | Path, *, max_files: int = _DEFAULT_MAX_FILES) -> ExtractionReport:
@@ -1464,7 +1572,7 @@ def extract_signals(repo_path: str | Path, *, max_files: int = _DEFAULT_MAX_FILE
     signals.extend(non_py_sigs)
 
     any_py_seed = False
-    repo_stochastic: list[tuple[str, int, str]] = []
+    repo_stochastic: list[tuple[str, int, str, bool]] = []
 
     for rel, path in files:
         is_non_prod = _is_non_prod_path(rel)
@@ -1475,8 +1583,8 @@ def extract_signals(repo_path: str | Path, *, max_files: int = _DEFAULT_MAX_FILE
             py_sigs, seeded, stoch = _analyze_python_source(rel, text, is_non_prod=is_non_prod)
             signals.extend(py_sigs)
             any_py_seed = any_py_seed or seeded
-            for ln_no, cname in stoch:
-                repo_stochastic.append((rel, ln_no, cname))
+            for ln_no, cname, in_entry in stoch:
+                repo_stochastic.append((rel, ln_no, cname, in_entry))
         elif path.suffix == ".ipynb":
             raw_nb = _safe_read_text(root_resolved, path, max_bytes=_MAX_STRUCTURED_BYTES)
             if raw_nb is None:
@@ -1484,33 +1592,57 @@ def extract_signals(repo_path: str | Path, *, max_files: int = _DEFAULT_MAX_FILE
             nb_sigs, seeded, stoch, code_texts = _extract_notebook_signals(rel, raw_nb, is_non_prod=is_non_prod)
             signals.extend(nb_sigs)
             any_py_seed = any_py_seed or seeded
-            for ln_no, cname in stoch:
-                repo_stochastic.append((rel, ln_no, cname))
+            for ln_no, cname, in_entry in stoch:
+                repo_stochastic.append((rel, ln_no, cname, in_entry))
             for code in code_texts:
                 signals.extend(_scan_text_urls_and_paths(rel, code, is_non_prod=is_non_prod, is_executable=True))
 
-    # Repo-wide stochastic check: only flag when non-test code samples RNGs and ZERO seeding exists anywhere.
+    # Repo-wide stochastic check: only fail when non-test code has experiment entrypoints or top-level
+    # stochastic calls with ZERO seeding; pure reusable libraries emit neutral advisories.
     if repo_stochastic and not any_py_seed and not any_non_py_seed:
-        first_rel, first_line, first_call = repo_stochastic[0]
-        signals.append(
-            ReproSignal(
-                signal_id="l2.rng.no_repo_seeding",
-                layer=ReproLayer.EXECUTION,
-                category="rng_seeding",
-                polarity="negative",
-                min_tightness=Tightness.WITHIN_TOLERANCE,
-                message=(
-                    f"Stochastic calls found ({len(repo_stochastic)} location(s), e.g. "
-                    f"{first_call} in {first_rel}:{first_line}) with no RNG seeding in the repository"
-                ),
-                file=first_rel,
-                line=first_line,
-                snippet=first_call,
-                confidence=0.75,
-                prov_role="prov:Activity/execution",
-                metadata={"sample_calls": [f"{r}:{ln} ({c})" for r, ln, c in repo_stochastic[:5]]},
+        has_exp = _has_experiment_surface(files)
+        entrypoint_calls = [(r, ln, c) for r, ln, c, in_entry in repo_stochastic if in_entry]
+        if entrypoint_calls or has_exp:
+            first_rel, first_line, first_call = (entrypoint_calls or [(r, ln, c) for r, ln, c, _ in repo_stochastic])[0]
+            signals.append(
+                ReproSignal(
+                    signal_id="l2.rng.no_repo_seeding",
+                    layer=ReproLayer.EXECUTION,
+                    category="rng_seeding",
+                    polarity="negative",
+                    min_tightness=Tightness.WITHIN_TOLERANCE,
+                    message=(
+                        f"Stochastic calls found ({len(repo_stochastic)} location(s), e.g. "
+                        f"{first_call} in {first_rel}:{first_line}) with no RNG seeding in the repository"
+                    ),
+                    file=first_rel,
+                    line=first_line,
+                    snippet=first_call,
+                    confidence=0.75,
+                    prov_role="prov:Activity/execution",
+                    metadata={"sample_calls": [f"{r}:{ln} ({c})" for r, ln, c, _ in repo_stochastic[:5]]},
+                )
             )
-        )
+        else:
+            first_rel, first_line, first_call, _ = repo_stochastic[0]
+            signals.append(
+                ReproSignal(
+                    signal_id="l2.rng.library_unseeded_note",
+                    layer=ReproLayer.EXECUTION,
+                    category="rng_seeding",
+                    polarity="neutral",
+                    min_tightness=Tightness.WITHIN_TOLERANCE,
+                    message=(
+                        f"Library functions use stochastic RNG ({first_call} in {first_rel}:{first_line}) without global seeding "
+                        "(expected for libraries; downstream experiment callers should pass explicit seeds/generators)"
+                    ),
+                    file=first_rel,
+                    line=first_line,
+                    snippet=first_call,
+                    confidence=0.7,
+                    prov_role="prov:Activity/execution",
+                )
+            )
 
     signals.extend(_extract_data_and_provenance_signals(root_resolved, files, files_by_rel))
 

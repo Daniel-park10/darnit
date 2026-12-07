@@ -1,0 +1,10 @@
+[fixture]
+description = "CRAN R package with DESCRIPTION and testthat seeds only — must not false-FAIL deps or pass prod seeding"
+
+[labels."RE-01.01"]
+expected = "NOT_PASS"
+why = "Publishable CRAN R packages omit renv.lock by design and must remain NOT_PASS/INCONCLUSIVE without failing."
+
+[labels."RE-02.03"]
+expected = "NOT_PASS"
+why = "set.seed() inside tests/ must not be treated as production seeding."
